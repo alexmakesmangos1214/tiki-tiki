@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Tiki Tiki True Magic Edition</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #050212;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            font-family: 'Helvetica Neue', Arial, sans-serif;
+            color: white;
+            overflow: hidden;
+            touch-action: none; 
+            -webkit-user-select: none;
+            user-select: none;
+        }
+        #gameWrapper {
+            position: relative;
+            width: 100%;
+            max-width: 450px;
+            height: 100%;
+            max-height: 750px;
+            box-shadow: 0 10px 40px rgba(0, 255, 204, 0.3), 0 20px 80px rgba(255, 0, 255, 0.2);
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            background-color: #06030d;
+        }
+    </style>
+</head>
+<body>
+
+<div id="gameWrapper">
+    <canvas id="tileCanvas" width="450" height="700"></canvas>
+</div>
+
+<script>
+const canvas = document.getElementById("tileCanvas");
+const ctx = canvas.getContext("2d");
+
+// Background photo asset
+const bgImg = new Image();
+bgImg.src = 'IMG_20260608_084024.jpg';
+
+// Game state variables
+let gameStarted = false;
+let gameOver = false;
+let score = 0;
+let baseSpeed = 9.5; 
+let tileSpawnInterval = 20; 
+let frameCount = 0;
+let tiles = [];
+let particles = [];
+let floatTexts = [];
+let speedUpTriggered = false; 
+
+// Target thresholds adjusted higher up with a larger perfect box window
+const INVIS_TARGET_Y = 390; // Moved higher up the screen
+const DEADLINE_Y = 660; 
+
+function handleInput(clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    const canvasX = (clientX - rect.left) * scaleX;
+    const canvasY = (clientY - rect.top) * scaleY;
+
+    if (!gameStarted) {
+        gameStarted = true;
+        return;
+    }
+    
+    if (gameOver) {
+        resetGame();
+        return;
+    }
+
+    let hitDetected = false;
+    
+    // Sort array elements explicitly by depth placement to prioritize bottom tiles
+    tiles.sort((a, b) => b.y - a.y);
+
+    for (let i = 0; i < tiles.length; i++) {
+        let t = tiles[i];
+        
+        // Pixel-perfect box coordinate tap tracking
+        if (canvasX >= t.x && canvasX <= t.x + t.width &&
+            canvasY >= t.y && canvasY <= t.y + t.height) {
+            
+            let tileCenterY = t.y + t.height / 2;
+            
+            if (tileCenterY <= DEADLINE_Y) {
+                hitDetected = true;
+                
+                let distanceToPerfect = Math.abs(tileCenterY - INVIS_TARGET_Y);
+                let pointsEarned = 5;
+                let ratingText = "OKAY";
+                let ratingColor = "#aaaaaa";
+
+                // Expanded accuracy threshold margins
+                if (distanceToPerfect <= 55) { // Perfect window made larger
+                    pointsEarned = 10;
+                    ratingText = "PERFECT!";
+                    ratingColor = "#00ffff";
+                } else if (distanceToPerfect <= 115) {
+                    pointsEarned = 7;
+                    ratingText = "GREAT";
+                    ratingColor = "#ff00ff";
+                }
+
+                score += pointsEarned;
+                triggerHitFeedback(canvasX, tileCenterY, ratingText, ratingColor);
+                tiles.splice(i, 1);
+                break;
+            }
+        }
+    }
+
+    if (!hitDetected) {
+        gameOver = true;
+    }
+}
+
+// Fixed mobile multi-touch point tracking logic
+window.addEventListener('touchstart', e => {
+    e.preventDefault();
+    for(let i = 0; i < e.changedTouches.length; i++) {
+        handleInput(e.changedTouches[i].clientX, e.changedTouches[i].clientY);
+    }
+}, { passive: false });
+
+window.addEventListener('mousedown', e => {
+    handleInput(e.clientX, e.clientY);
+});
+
+function triggerHitFeedback(x, y, text, color) {
+    floatTexts.push({
+        x: x,
+        y: y - 20,
+        text: text,
+        color: color,
+        alpha: 1.0,
+        vy: -2.5
+    });
+
+    for (let i = 0; i < 10; i++) {
+        particles.push({
+            x: x,
+            y: y,
+            vx: (Math.random() - 0.5) * 7,
+            vy: (Math.random() - 0.5) * 7,
+            size: Math.random() * 4 + 2,
+            color: color,
+            alpha: 1.0
+        });
+    }
+}
+
+function resetGame() {
+    score = 0;
+    tiles = [];
+    particles = [];
+    floatTexts = [];
+    gameOver = false;
+    gameStarted = false;
+    speedUpTriggered = false;
+}
+
+function spawnTile() {
+    let tileWidth = 95;
+    let tileHeight = 92;
+    let randX = Math.random() * (canvas.width - tileWidth);
+    
+    tiles.push({
+        x: randX,
+        y: -130,
+        width: tileWidth,
+        height: tileHeight
+    });
+}
+
+function drawHeart(x, y, width, height) {
+    ctx.save();
+    ctx.beginPath();
+    let topCurveHeight = height * 0.3;
+    ctx.moveTo(x, y + topCurveHeight);
+    ctx.bezierCurveTo(x - width / 2, y, x - width / 2, y + (height + topCurveHeight) / 2, x, y + height);
+    ctx.bezierCurveTo(x + width / 2, y + (height + topCurveHeight) / 2, x + width / 2, y, x, y + topCurveHeight);
+    ctx.closePath();
+    ctx.restore();
+}
+
+function drawBackground() {
+    ctx.fillStyle = '#06030d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    if (bgImg.complete && bgImg.naturalWidth !== 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.08;
+        ctx.drawImage(bgImg, 0, 0, canvas.width, canvas.height);
+        ctx.restore();
+    }
+}
+
+function updateAndDrawTiles() {
+    // Dynamic difficulty calculation curve
+    let speed = baseSpeed + (score * 0.0065); 
+    let currentSpawnInterval = Math.max(10, tileSpawnInterval - (score * 0.025));
+
+    // Apply the 1.5x speed modifier and drop the spawn interval if score hits 500
+    if (score >= 500) {
+        speed *= 1.5;
+        currentSpawnInterval /= 1.5;
+        speedUpTriggered = true;
+    }
+
+    if (gameStarted && !gameOver && frameCount % Math.floor(currentSpawnInterval) === 0) {
+        spawnTile();
+    }
+
+    for (let i = tiles.length - 1; i >= 0; i--) {
+        let t = tiles[i];
+        if (gameStarted && !gameOver) t.y += speed;
+
+        ctx.save();
+        let grad = ctx.createLinearGradient(t.x, t.y, t.x, t.y + t.height);
+        grad.addColorStop(0, '#ff007f');
+        grad.addColorStop(1, '#7f00ff');
+        ctx.fillStyle = grad;
+        ctx.fillRect(t.x, t.y, t.width, t.height);
+        
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(t.x, t.y, t.width, t.height);
+        ctx.restore();
+
+        if (t.y > DEADLINE_Y) {
+            gameOver = true;
+            tiles.splice(i, 1);
+        }
+    }
+}
+
+function handleVisualEffects() {
+    for (let i = particles.length - 1; i >= 0; i--) {
+        let p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.alpha -= 0.04;
+        ctx.save();
+        ctx.globalAlpha = p.alpha;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x - p.size/2, p.y - p.size/2, p.size, p.size);
+        ctx.restore();
+        if (p.alpha <= 0) particles.splice(i, 1);
+    }
+
+    for (let i = floatTexts.length - 1; i >= 0; i--) {
+        let ft = floatTexts[i];
+        ft.y += ft.vy;
+        ft.alpha -= 0.03;
+        ctx.save();
+        ctx.globalAlpha = ft.alpha;
+        ctx.fillStyle = ft.color;
+        ctx.font = 'bold 22px Helvetica, Arial';
+        ctx.textAlign = 'center';
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+        if (ft.alpha <= 0) floatTexts.splice(i, 1);
+    }
+}
+
+function drawUI() {
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 36px Helvetica, Arial';
+    ctx.textAlign = 'center';
+    ctx.fillText(score, canvas.width / 2, 65);
+
+    // Dynamic Display elements above 500 points
+    if (gameStarted && score >= 500) {
+        ctx.save();
+        let pulseFactor = 1 + Math.sin(frameCount * 0.08) * 0.04;
+        let heartW = 260 * pulseFactor;
+        let heartH = 240 * pulseFactor;
+        let cx = canvas.width / 2;
+        let cy = canvas.height / 2 - 50;
+
+        ctx.shadowBlur = 30;
+        ctx.shadowColor = '#ff3388';
+        ctx.fillStyle = '#ff3388';
+        drawHeart(cx, cy - (heartH / 2), heartW, heartH);
+        ctx.fill();
+
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '900 24px Helvetica, Arial';
+        ctx.fillText('I LOVE YOU!', cx, cy);
+        ctx.font = '700 20px Helvetica, Arial';
+        ctx.fillText('-Alex-', cx, cy + 35);
+        ctx.restore();
+
+        // Flashing "SPEED UP!" Overlay Text Banner
+        if (Math.floor(frameCount / 10) % 2 === 0) {
+            ctx.save();
+            ctx.fillStyle = '#ff3355';
+            ctx.font = '900 32px Helvetica, Arial';
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#ff3355';
+            ctx.fillText('SPEED UP!', canvas.width / 2, canvas.height - 120);
+            ctx.restore();
+        }
+    }
+
+    if (!gameStarted) {
+        ctx.fillStyle = 'rgba(5, 2, 15, 0.94)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        
+        ctx.fillStyle = '#00ffff';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.fillText('TIKI TIKI: TRUE TILES', canvas.width / 2, canvas.height / 2 - 60);
+        
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '17px Arial';
+        ctx.fillText('Tap tiles directly on screen before they drop.', canvas.width / 2, canvas.height / 2 - 5);
+        ctx.fillText('Watch out for the 1.5x SPEED UP multiplier at 500!', canvas.width / 2, canvas.height / 2 + 25);
+        ctx.fillText('Reach 500 points to reveal message!', canvas.width / 2, canvas.height / 2 + 55);
+        
+        ctx.fillStyle = '#ff00ff';
+        ctx.font = 'bold 22px sans-serif';
+        ctx.fillText('TAP ANYWHERE TO START THE SPEED', canvas.width / 2, canvas.height / 2 + 130);
+    }
+
+    if (gameOver) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.9)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ff3355';
+        ctx.font = 'bold 36px Arial';
+        ctx.fillText('COMBO DROPPED! 💀', canvas.width / 2, canvas.height / 2 - 25);
+        
+        ctx.fillStyle = '#ffffff';
+        ctx.font = '20px Arial';
+        ctx.fillText(`Final Cleared Score: ${score}`, canvas.width / 2, canvas.height / 2 + 15);
+        
+        ctx.fillStyle = '#00ffff';
+        ctx.font = 'bold 20px Arial';
+        ctx.fillText('TAP ANYWHERE TO RETRY', canvas.width / 2, canvas.height / 2 + 75);
+    }
+}
+
+function loop() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    frameCount++;
+
+    drawBackground();
+    updateAndDrawTiles();
+    handleVisualEffects();
+    drawUI();
+
+    requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>
